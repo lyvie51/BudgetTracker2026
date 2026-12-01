@@ -38,6 +38,25 @@
       min-width: 130px;
     }
 
+    .rem-helper-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      align-items: center;
+      padding-top: 0.35rem;
+    }
+
+    .rem-helper-bar select,
+    .rem-helper-bar button {
+      padding: 0.4rem 0.6rem;
+      font-size: 0.9rem;
+    }
+
+    .rem-helper-bar select {
+      flex: 1;
+      min-width: 150px;
+    }
+
     .realign-hint { font-size: 0.85rem; color: #555; }
 
     .summary-grid {
@@ -293,6 +312,20 @@
         <label for="split-savings">13th month - Savings</label>
         <input type="number" id="split-savings" class="split-input" data-budget="13th month - Savings" step="0.01" min="0" placeholder="0.00" />
       </div>
+      <div class="rem-helper-bar">
+        <select id="remTargetSelect" aria-label="Target budget for remaining amount">
+          <option value="">Target bucket (or last focused)...</option>
+          <option value="House Utility bills">House Utility bills</option>
+          <option value="Grocery">Grocery</option>
+          <option value="Cats">Cats</option>
+          <option value="Allowance">Allowance</option>
+          <option value="Loan repayment">Loan repayment</option>
+          <option value="Savings/Investment">Savings/Investment</option>
+          <option value="13th month - Family/Gifts">13th month - Family/Gifts</option>
+          <option value="13th month - Savings">13th month - Savings</option>
+        </select>
+        <button type="button" id="splitRemainingBtn">Split Remaining</button>
+      </div>
       <div id="splitStatus" class="split-status">Allocated: 0.00 / 0.00</div>
     </div>
 
@@ -437,6 +470,53 @@
         presetSelect.appendChild(opt);
       });
     }
+
+    const remTargetSelect = document.getElementById('remTargetSelect');
+    const splitRemainingBtn = document.getElementById('splitRemainingBtn');
+    let lastFocusedSplitInput = splitInputs[0] || null;
+
+    splitInputs.forEach((input) => {
+      input.addEventListener('focus', () => {
+        lastFocusedSplitInput = input;
+        if (remTargetSelect && !remTargetSelect.value && input.dataset.budget) {
+          remTargetSelect.value = input.dataset.budget;
+        }
+      });
+    });
+
+    splitRemainingBtn?.addEventListener('click', () => {
+      const totalAmount = parseFloat(amountInput.value) || 0;
+      if (totalAmount <= 0) {
+        alert('Enter a Total Amount first.');
+        amountInput.focus();
+        return;
+      }
+
+      let targetInput = null;
+      const chosenBudget = remTargetSelect?.value;
+      if (chosenBudget) {
+        targetInput = splitInputs.find((inp) => inp.dataset.budget === chosenBudget) || null;
+      }
+      if (!targetInput) {
+        targetInput = lastFocusedSplitInput || splitInputs[0] || null;
+      }
+      if (!targetInput) return;
+
+      const otherAllocated = splitInputs.reduce((sum, inp) => {
+        if (inp === targetInput) return sum;
+        return sum + (parseFloat(inp.value) || 0);
+      }, 0);
+
+      const remaining = Number((totalAmount - otherAllocated).toFixed(2));
+      if (remaining < 0) {
+        alert('Other split buckets already exceed the Total Amount.');
+        return;
+      }
+
+      targetInput.value = remaining > 0 ? remaining.toFixed(2) : '';
+      targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+      updateSplitStatus();
+    });
 
     savePresetBtn?.addEventListener('click', () => {
       const name = (presetNameInput.value || '').trim();
