@@ -15,49 +15,51 @@
     .split-status { font-size: 0.9rem; color: #444; margin-top: 0.25rem; }
     .split-status.error { color: #b00020; font-weight: 600; }
 
-    .preset-bar {
+    .preset-bar, .rem-helper-bar {
       display: flex;
       flex-wrap: wrap;
       gap: 0.4rem;
       align-items: center;
+    }
+
+    .preset-bar {
       padding-bottom: 0.5rem;
       border-bottom: 1px solid #e0e0e0;
       margin-bottom: 0.25rem;
     }
 
-    .preset-bar select,
-    .preset-bar input,
-    .preset-bar button {
-      padding: 0.4rem 0.6rem;
-      font-size: 0.9rem;
-    }
-
-    .preset-bar select,
-    .preset-bar input {
-      flex: 1;
-      min-width: 130px;
-    }
-
     .rem-helper-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.4rem;
-      align-items: center;
       padding-top: 0.35rem;
     }
 
+    .preset-bar select,
+    .preset-bar input,
+    .preset-bar button,
     .rem-helper-bar select,
     .rem-helper-bar button {
       padding: 0.4rem 0.6rem;
       font-size: 0.9rem;
     }
 
+    .preset-bar select,
+    .preset-bar input,
     .rem-helper-bar select {
       flex: 1;
-      min-width: 150px;
+      min-width: 130px;
     }
 
     .realign-hint { font-size: 0.85rem; color: #555; }
+
+    .realign-warning {
+      font-size: 0.85rem;
+      color: #b00020;
+      font-weight: 600;
+      display: none;
+    }
+
+    .realign-warning.active {
+      display: block;
+    }
 
     .summary-grid {
       display: grid;
@@ -134,6 +136,24 @@
 
     .filter-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; align-items: center; }
     .filter-bar input { flex: 1; min-width: 180px; }
+
+    .monthly-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem 1.25rem;
+      align-items: center;
+      padding: 0.6rem 0.85rem;
+      border: 1px solid #e0e0e0;
+      border-radius: 6px;
+      background: #fafafa;
+      font-size: 0.9rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .monthly-strip strong {
+      font-weight: 700;
+    }
+
     table { width: 100%; border-collapse: collapse; }
     th, td { border-bottom: 1px solid #ddd; padding: 0.5rem; text-align: left; }
     .delete-btn { padding: 0.3rem 0.6rem; font-size: 0.85rem; cursor: pointer; }
@@ -257,6 +277,7 @@
         <option value="13th month - Savings">13th month - Savings</option>
       </select>
       <div id="realignAvailable" class="realign-hint">Select source budget to see available balance.</div>
+      <div id="realignWarning" class="realign-warning"></div>
     </div>
 
     <input type="text" id="category" placeholder="Category (e.g., Food, Salary)" required />
@@ -312,6 +333,7 @@
         <label for="split-savings">13th month - Savings</label>
         <input type="number" id="split-savings" class="split-input" data-budget="13th month - Savings" step="0.01" min="0" placeholder="0.00" />
       </div>
+
       <div class="rem-helper-bar">
         <select id="remTargetSelect" aria-label="Target budget for remaining amount">
           <option value="">Target bucket (or last focused)...</option>
@@ -326,6 +348,7 @@
         </select>
         <button type="button" id="splitRemainingBtn">Split Remaining</button>
       </div>
+
       <div id="splitStatus" class="split-status">Allocated: 0.00 / 0.00</div>
     </div>
 
@@ -358,6 +381,10 @@
   <div id="budgetBreakdown" class="budget-grid"></div>
 
   <div class="filter-bar">
+    <select id="filterMonth" aria-label="Filter by month">
+      <option value="ALL">All Months</option>
+    </select>
+
     <select id="filterType">
       <option value="ALL">All Types</option>
       <option value="Income">Income</option>
@@ -383,6 +410,13 @@
       <input type="checkbox" id="groupRealignPairs" checked />
       Group Realign Pairs
     </label>
+  </div>
+
+  <div id="monthlyStrip" class="monthly-strip" aria-live="polite">
+    <span>Showing: <strong id="filtered-count">0</strong></span>
+    <span>Income: <strong id="filtered-income">0.00</strong></span>
+    <span>Expenses: <strong id="filtered-expense">0.00</strong></span>
+    <span>Savings: <strong id="filtered-savings">0.00</strong></span>
   </div>
 
   <table>
@@ -412,6 +446,7 @@
       '13th month - Family/Gifts',
       '13th month - Savings'
     ];
+    const SAVINGS_BUCKETS = new Set(['Savings/Investment', '13th month - Savings']);
 
     const dateInput = document.getElementById('date');
     const typeSelect = document.getElementById('type');
@@ -430,13 +465,19 @@
     const deletePresetBtn = document.getElementById('deletePresetBtn');
     const savePresetBtn = document.getElementById('savePresetBtn');
 
+    const remTargetSelect = document.getElementById('remTargetSelect');
+    const splitRemainingBtn = document.getElementById('splitRemainingBtn');
+    let lastFocusedSplitInput = splitInputs[0] || null;
+
     const realignBox = document.getElementById('realignBox');
     const fromBudgetSelect = document.getElementById('fromBudget');
     const toBudgetSelect = document.getElementById('toBudget');
     const realignAvailable = document.getElementById('realignAvailable');
+    const realignWarning = document.getElementById('realignWarning');
     const submitBtn = document.getElementById('submitBtn');
     const loadingOverlay = document.getElementById('loadingOverlay');
     const loadingText = document.getElementById('loadingText');
+    const filterMonth = document.getElementById('filterMonth');
     const filterType = document.getElementById('filterType');
     const filterBudget = document.getElementById('filterBudget');
     const filterSearch = document.getElementById('filterSearch');
@@ -470,53 +511,6 @@
         presetSelect.appendChild(opt);
       });
     }
-
-    const remTargetSelect = document.getElementById('remTargetSelect');
-    const splitRemainingBtn = document.getElementById('splitRemainingBtn');
-    let lastFocusedSplitInput = splitInputs[0] || null;
-
-    splitInputs.forEach((input) => {
-      input.addEventListener('focus', () => {
-        lastFocusedSplitInput = input;
-        if (remTargetSelect && !remTargetSelect.value && input.dataset.budget) {
-          remTargetSelect.value = input.dataset.budget;
-        }
-      });
-    });
-
-    splitRemainingBtn?.addEventListener('click', () => {
-      const totalAmount = parseFloat(amountInput.value) || 0;
-      if (totalAmount <= 0) {
-        alert('Enter a Total Amount first.');
-        amountInput.focus();
-        return;
-      }
-
-      let targetInput = null;
-      const chosenBudget = remTargetSelect?.value;
-      if (chosenBudget) {
-        targetInput = splitInputs.find((inp) => inp.dataset.budget === chosenBudget) || null;
-      }
-      if (!targetInput) {
-        targetInput = lastFocusedSplitInput || splitInputs[0] || null;
-      }
-      if (!targetInput) return;
-
-      const otherAllocated = splitInputs.reduce((sum, inp) => {
-        if (inp === targetInput) return sum;
-        return sum + (parseFloat(inp.value) || 0);
-      }, 0);
-
-      const remaining = Number((totalAmount - otherAllocated).toFixed(2));
-      if (remaining < 0) {
-        alert('Other split buckets already exceed the Total Amount.');
-        return;
-      }
-
-      targetInput.value = remaining > 0 ? remaining.toFixed(2) : '';
-      targetInput.dispatchEvent(new Event('input', { bubbles: true }));
-      updateSplitStatus();
-    });
 
     savePresetBtn?.addEventListener('click', () => {
       const name = (presetNameInput.value || '').trim();
@@ -592,6 +586,49 @@
 
     renderPresetDropdown();
 
+    splitInputs.forEach((input) => {
+      input.addEventListener('focus', () => {
+        lastFocusedSplitInput = input;
+        if (remTargetSelect && !remTargetSelect.value && input.dataset.budget) {
+          remTargetSelect.value = input.dataset.budget;
+        }
+      });
+    });
+
+    splitRemainingBtn?.addEventListener('click', () => {
+      const totalAmount = parseFloat(amountInput.value) || 0;
+      if (totalAmount <= 0) {
+        alert('Enter a Total Amount first.');
+        amountInput.focus();
+        return;
+      }
+
+      let targetInput = null;
+      const chosenBudget = remTargetSelect?.value;
+      if (chosenBudget) {
+        targetInput = splitInputs.find((inp) => inp.dataset.budget === chosenBudget) || null;
+      }
+      if (!targetInput) {
+        targetInput = lastFocusedSplitInput || splitInputs[0] || null;
+      }
+      if (!targetInput) return;
+
+      const otherAllocated = splitInputs.reduce((sum, inp) => {
+        if (inp === targetInput) return sum;
+        return sum + (parseFloat(inp.value) || 0);
+      }, 0);
+
+      const remaining = Number((totalAmount - otherAllocated).toFixed(2));
+      if (remaining < 0) {
+        alert('Other split buckets already exceed the Total Amount.');
+        return;
+      }
+
+      targetInput.value = remaining > 0 ? remaining.toFixed(2) : '';
+      targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+      updateSplitStatus();
+    });
+
     function setLoading(isLoading, message = 'Loading...') {
       if (!loadingOverlay) return;
       if (loadingText && message) loadingText.textContent = message;
@@ -629,12 +666,27 @@
 
     function updateRealignHint() {
       const src = fromBudgetSelect.value;
+      const transferAmt = parseFloat(amountInput.value) || 0;
+
       if (!src) {
         realignAvailable.textContent = 'Select source budget to see available balance.';
+        realignWarning?.classList.remove('active');
         return;
       }
-      const remaining = currentByBudget[src]?.remaining ?? 0;
+
+      const remaining = Number(currentByBudget[src]?.remaining ?? 0);
       realignAvailable.textContent = `Available in ${src}: ${formatMoney(remaining)}`;
+
+      if (realignWarning) {
+        if (transferAmt > 0 && transferAmt > remaining) {
+          realignWarning.textContent =
+            `Warning: Transfer (${formatMoney(transferAmt)}) exceeds available balance in ${src} (${formatMoney(remaining)}).`;
+          realignWarning.classList.add('active');
+        } else {
+          realignWarning.textContent = '';
+          realignWarning.classList.remove('active');
+        }
+      }
     }
 
     function toggleModeUI() {
@@ -666,10 +718,80 @@
     }
 
     typeSelect.addEventListener('change', toggleModeUI);
-    amountInput.addEventListener('input', updateSplitStatus);
+    amountInput.addEventListener('input', () => {
+      updateSplitStatus();
+      updateRealignHint();
+    });
     splitInputs.forEach((input) => input.addEventListener('input', updateSplitStatus));
     fromBudgetSelect.addEventListener('change', updateRealignHint);
     toggleModeUI();
+
+    function syncMonthOptions(transactions) {
+      if (!filterMonth) return;
+      const previousSelection = filterMonth.value || 'ALL';
+      const months = Array.from(new Set(
+        transactions
+          .map((tx) => String(tx.date || '').slice(0, 7))
+          .filter((ym) => /^\d{4}-\d{2}$/.test(ym))
+      )).sort((a, b) => b.localeCompare(a));
+
+      filterMonth.innerHTML = '<option value="ALL">All Months</option>';
+      months.forEach((ym) => {
+        const opt = document.createElement('option');
+        opt.value = ym;
+        opt.textContent = ym;
+        filterMonth.appendChild(opt);
+      });
+
+      if (Array.from(filterMonth.options).some((o) => o.value === previousSelection)) {
+        filterMonth.value = previousSelection;
+      } else {
+        filterMonth.value = 'ALL';
+      }
+    }
+
+    function findPairedRealignTx(tx) {
+      if (!tx || tx.type !== 'Realign') return null;
+      const targetAmount = -Number(tx.amount || 0);
+      if (!targetAmount) return null;
+
+      return allTransactions.find((cand) =>
+        cand.rowNumber !== tx.rowNumber &&
+        cand.type === 'Realign' &&
+        cand.date === tx.date &&
+        cand.description === tx.description &&
+        Number(cand.amount || 0) === targetAmount
+      ) || null;
+    }
+
+    function updateMonthlyStrip(rows) {
+      let inc = 0;
+      let exp = 0;
+      let sav = 0;
+
+      rows.forEach((tx) => {
+        const amt = Number(tx.amount) || 0;
+        if (tx.type === 'Income') {
+          inc += amt;
+          if (SAVINGS_BUCKETS.has(tx.budgetType)) sav += amt;
+        } else if (tx.type === 'Expense') {
+          exp += amt;
+          if (SAVINGS_BUCKETS.has(tx.budgetType)) sav -= amt;
+        } else if (tx.type === 'Realign') {
+          if (SAVINGS_BUCKETS.has(tx.budgetType)) sav += amt;
+        }
+      });
+
+      const countEl = document.getElementById('filtered-count');
+      const incEl = document.getElementById('filtered-income');
+      const expEl = document.getElementById('filtered-expense');
+      const savEl = document.getElementById('filtered-savings');
+
+      if (countEl) countEl.textContent = String(rows.length);
+      if (incEl) incEl.textContent = formatMoney(inc);
+      if (expEl) expEl.textContent = formatMoney(exp);
+      if (savEl) savEl.textContent = formatMoney(sav);
+    }
 
     function renderBudgetBreakdown(byBudget = {}) {
       const container = document.getElementById('budgetBreakdown');
@@ -725,6 +847,7 @@
       const tbody = document.getElementById('txList');
       if (!tbody) return;
 
+      const selectedMonth = filterMonth?.value || 'ALL';
       const selectedType = filterType?.value || 'ALL';
       const selectedBudget = filterBudget?.value || 'ALL';
       const query = (filterSearch?.value || '').trim().toLowerCase();
@@ -732,6 +855,8 @@
 
       let ordered = allTransactions
         .filter((tx) => {
+          const matchesMonth =
+            selectedMonth === 'ALL' || String(tx.date || '').slice(0, 7) === selectedMonth;
           const matchesType = selectedType === 'ALL' || tx.type === selectedType;
           const matchesBudget = selectedBudget === 'ALL' || tx.budgetType === selectedBudget;
           const matchesQuery =
@@ -739,7 +864,7 @@
             String(tx.category || '').toLowerCase().includes(query) ||
             String(tx.description || '').toLowerCase().includes(query);
 
-          return matchesType && matchesBudget && matchesQuery;
+          return matchesMonth && matchesType && matchesBudget && matchesQuery;
         })
         .sort((a, b) => (b.rowNumber || 0) - (a.rowNumber || 0));
 
@@ -781,6 +906,8 @@
         ordered = grouped;
       }
 
+      updateMonthlyStrip(ordered);
+
       tbody.innerHTML = '';
       ordered.forEach((tx) => {
         const isRealign = tx.type === 'Realign';
@@ -809,6 +936,7 @@
       });
     }
 
+    filterMonth?.addEventListener('change', renderTransactions);
     filterType?.addEventListener('change', renderTransactions);
     filterBudget?.addEventListener('change', renderTransactions);
     filterSearch?.addEventListener('input', renderTransactions);
@@ -842,6 +970,7 @@
         updateRealignHint();
 
         allTransactions = Array.isArray(data.transactions) ? data.transactions : [];
+        syncMonthOptions(allTransactions);
         renderTransactions();
       } catch (err) {
         amountEl.textContent = 'Unavailable';
@@ -952,14 +1081,33 @@
       const rowNumber = Number(btn.dataset.row);
       if (!rowNumber) return;
 
-      if (!confirm('Delete this transaction from the sheet?')) return;
+      const targetTx = allTransactions.find((t) => Number(t.rowNumber) === rowNumber);
+      const pairTx = findPairedRealignTx(targetTx);
+
+      let rowNumbersToDelete = [rowNumber];
+      let confirmMessage = 'Delete this transaction from the sheet?';
+
+      if (pairTx) {
+        const deleteBoth = confirm(
+          `This is a paired realignment (${targetTx.budgetType} / ${pairTx.budgetType}).\n\n` +
+          `Click OK to delete BOTH paired rows together, or Cancel to choose single row only.`
+        );
+        if (deleteBoth) {
+          rowNumbersToDelete = [rowNumber, Number(pairTx.rowNumber)];
+          confirmMessage = null;
+        } else if (!confirm('Delete only this single row from the sheet?')) {
+          return;
+        }
+      } else if (!confirm(confirmMessage)) {
+        return;
+      }
 
       setLoading(true, 'Deleting transaction...');
       try {
         await fetch(API_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'delete', rowNumber })
+          body: JSON.stringify({ action: 'delete', rowNumbers: rowNumbersToDelete })
         });
 
         setLoading(true, 'Updating balances...');
