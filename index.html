@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Budget Tracker</title>
+  <link rel="icon" type="image/png" href="./money.png">
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 780px; margin: 2rem auto; padding: 0 1rem; }
+    form { display: grid; gap: 0.75rem; margin-bottom: 2rem; }
+    input, select, button { padding: 0.6rem; font-size: 1rem; }
+    .split-box, .realign-box { border: 1px solid #ccc; border-radius: 6px; padding: 0.75rem; display: none; gap: 0.6rem; }
+    .split-box.active, .realign-box.active { display: grid; }
+    .split-row { display: grid; grid-template-columns: 1fr 140px; align-items: center; gap: 0.5rem; }
+    .split-status { font-size: 0.9rem; color: #444; margin-top: 0.25rem; }
+    .split-status.error { color: #b00020; font-weight: 600; }
+.preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid #e0e0e0;
+  margin-bottom: 0.25rem;
+}
+
+.preset-bar select,
+.preset-bar input,
+.preset-bar button {
+  padding: 0.4rem 0.6rem;
+  font-size: 0.9rem;
+}
+
+.preset-bar select,
+.preset-bar input {
+  flex: 1;
+  min-width: 130px;
+}
+    .realign-hint { font-size: 0.85rem; color: #555; }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 0.75rem;
+      margin: 1rem 0;
+    }
+
+    .summary-card {
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      padding: 0.75rem;
+    }
+
+    .summary-card .label {
+      font-size: 0.85rem;
+      opacity: 0.85;
+    }
+
+    .summary-card .value {
+      font-size: 1.25rem;
+      font-weight: 700;
+      margin-top: 0.25rem;
+    }
+
+    .summary-card.income {
+      background: #eaf7ee;
+      border-color: #6cc088;
+      color: #165b2c;
+    }
+
+    .summary-card.expense {
+      background: #fdecec;
+      border-color: #e58a8a;
+      color: #8a1c1c;
+    }
+
+    .summary-card.savings {
+      background: #e8f1fd;
+      border-color: #7da8eb;
+      color: #19478a;
+    }
+
+    .budget-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 0.75rem; margin: 1rem 0 1.5rem; }
+    .budget-card { border: 1px solid #ddd; border-radius: 6px; padding: 0.75rem; }
+    .budget-card .label { font-size: 0.85rem; color: #555; }
+    .budget-card .value { font-size: 1.15rem; font-weight: 700; margin-top: 0.25rem; }
+    .budget-card .subtext { font-size: 0.78rem; color: #666; margin-top: 0.35rem; }
+
+    .progress-track {
+      width: 100%;
+      height: 8px;
+      background: #eceff1;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 0.5rem;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: #2e7d32;
+      border-radius: 999px;
+      transition: width 0.25s ease, background-color 0.25s ease;
+    }
+
+    .progress-fill.warn {
+      background: #ed6c02;
+    }
+
+    .progress-fill.over {
+      background: #c62828;
+    }
+
+    .filter-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
+    .filter-bar input { flex: 1; min-width: 180px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid #ddd; padding: 0.5rem; text-align: left; }
+    .delete-btn { padding: 0.3rem 0.6rem; font-size: 0.85rem; cursor: pointer; }
+
+    .loading-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(255, 255, 255, 0.82);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.75rem;
+      z-index: 1000;
+      font-size: 1.05rem;
+      font-weight: 600;
+      color: #222;
+    }
+
+    .loading-overlay.active {
+      display: flex;
+    }
+
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 4px solid #ddd;
+      border-top-color: #222;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <h1>Budget Tracker</h1>
+  <form id="txForm">
+    <input type="date" id="date" required />
+    <select id="type">
+      <option value="Expense">Expense</option>
+      <option value="Income">Income</option>
+      <option value="Realign">Realign Budget</option>
+    </select>
+
+    <!-- Shown for Expense -->
+    <select id="budgetType" required>
+      <option value="" disabled selected>Select Budget Type</option>
+      <option value="House Utility bills">House Utility bills</option>
+      <option value="Grocery">Grocery</option>
+      <option value="Cats">Cats</option>
+      <option value="Allowance">Allowance</option>
+      <option value="Loan repayment">Loan repayment</option>
+      <option value="Savings/Investment">Savings/Investment</option>
+      <option value="13th month - Family/Gifts">13th month - Family/Gifts</option>
+      <option value="13th month - Savings">13th month - Savings</option>
+    </select>
+
+    <!-- Shown for Realign -->
+    <div id="realignBox" class="realign-box">
+      <strong>Move Funds Between Budgets</strong>
+      <select id="fromBudget">
+        <option value="" disabled selected>From Budget (Source)</option>
+        <option value="House Utility bills">House Utility bills</option>
+        <option value="Grocery">Grocery</option>
+        <option value="Cats">Cats</option>
+        <option value="Allowance">Allowance</option>
+        <option value="Loan repayment">Loan repayment</option>
+        <option value="Savings/Investment">Savings/Investment</option>
+        <option value="13th month - Family/Gifts">13th month - Family/Gifts</option>
+        <option value="13th month - Savings">13th month - Savings</option>
+      </select>
+      <select id="toBudget">
+        <option value="" disabled selected>To Budget (Destination)</option>
+        <option value="House Utility bills">House Utility bills</option>
+        <option value="Grocery">Grocery</option>
+        <option value="Cats">Cats</option>
+        <option value="Allowance">Allowance</option>
+        <option value="Loan repayment">Loan repayment</option>
+        <option value="Savings/Investment">Savings/Investment</option>
+        <option value="13th month - Family/Gifts">13th month - Family/Gifts</option>
+        <option value="13th month - Savings">13th month - Savings</option>
+      </select>
+      <div id="realignAvailable" class="realign-hint">Select source budget to see available balance.</div>
+    </div>
+
+    <input type="text" id="category" placeholder="Category (e.g., Food, Salary)" required />
+    <input type="text" id="description" placeholder="Description" required />
+    <input type="number" id="amount" step="0.01" min="0.01" placeholder="Total Amount" required />
+
+    <!-- Shown for Income -->
+    <div id="splitBox" class="split-box">
+      <strong>Split Income Across Budget Types</strong>
+<div id="splitBox" class="split-box">
+  <strong>Split Income Across Budget Types</strong>
+
+  <div class="preset-bar">
+    <select id="presetSelect">
+      <option value="">Load Saved Split Preset...</option>
+    </select>
+    <button type="button" id="applyPresetBtn">Apply</button>
+    <button type="button" id="deletePresetBtn">Delete</button>
+  </div>
+
+  <div class="preset-bar">
+    <input type="text" id="presetNameInput" placeholder="New preset name (e.g., 15th Payday)" />
+    <button type="button" id="savePresetBtn">Save Current Split</button>
+  </div>
+      <div class="split-row">
+        <label for="split-utility">House Utility bills</label>
+        <input type="number" id="split-utility" class="split-input" data-budget="House Utility bills" step="0.01" min="0" placeholder="0.00" />
+      </div>
+      <div class="split-row">
+        <label for="split-grocery">Grocery</label>
+        <input type="number" id="split-grocery" class="split-input" data-budget="Grocery" step="0.01" min="0" placeholder="0.00" />
+      </div>
+      <div class="split-row">
+        <label for="split-cats">Cats</label>
+        <input type="number" id="split-cats" class="split-input" data-budget="Cats" step="0.01" min="0" placeholder="0.00" />
+      </div>
+      <div class="split-row">
+        <label for="split-allowance">Allowance</label>
+        <input type="number" id="split-allowance" class="split-input" data-budget="Allowance" step="0.01" min="0" placeholder="0.00" />
+      </div>
+      <div class="split-row">
+        <label for="split-loan">Loan repayment</label>
+        <input type="number" id="split-loan" class="split-input" data-budget="Loan repayment" step="0.01" min="0" placeholder="0.00" />
+      </div>
+      <div class="split-row">
+        <label for="split-savings-inv">Savings/Investment</label>
+        <input type="number" id="split-savings-inv" class="split-input" data-budget="Savings/Investment" step="0.01" min="0" placeholder="0.00" />
+      </div>
+      <div class="split-row">
+        <label for="split-gifts">13th month - Family/Gifts</label>
+        <input type="number" id="split-gifts" class="split-input" data-budget="13th month - Family/Gifts" step="0.01" min="0" placeholder="0.00" />
+      </div>
+      <div class="split-row">
+        <label for="split-savings">13th month - Savings</label>
+        <input type="number" id="split-savings" class="split-input" data-budget="13th month - Savings" step="0.01" min="0" placeholder="0.00" />
+      </div>
+      <div id="splitStatus" class="split-status">Allocated: 0.00 / 0.00</div>
+    </div>
+
+    <button type="submit" id="submitBtn">Add Transaction</button>
+  </form>
+
+  <div id="loadingOverlay" class="loading-overlay" aria-live="polite">
+    <div class="spinner" aria-hidden="true"></div>
+    <div id="loadingText">Loading budget data...</div>
+  </div>
+
+  <h2>Current Amount Left: <span id="amount-left">Loading...</span></h2>
+  <p>Last updated: <span id="updated-at">-</span></p>
+
+  <div class="summary-grid">
+    <div class="summary-card income">
+      <div class="label">Total Income</div>
+      <div class="value" id="total-income">0.00</div>
+    </div>
+    <div class="summary-card expense">
+      <div class="label">Total Expenses</div>
+      <div class="value" id="total-expense">0.00</div>
+    </div>
+    <div class="summary-card savings">
+      <div class="label">Total Savings</div>
+      <div class="value" id="total-savings">0.00</div>
+    </div>
+  </div>
+
+  <div id="budgetBreakdown" class="budget-grid"></div>
+
+  <div class="filter-bar">
+    <select id="filterType">
+      <option value="ALL">All Types</option>
+      <option value="Income">Income</option>
+      <option value="Expense">Expense</option>
+      <option value="Realign">Realign</option>
+    </select>
+
+    <select id="filterBudget">
+      <option value="ALL">All Budgets</option>
+      <option value="House Utility bills">House Utility bills</option>
+      <option value="Grocery">Grocery</option>
+      <option value="Cats">Cats</option>
+      <option value="Allowance">Allowance</option>
+      <option value="Loan repayment">Loan repayment</option>
+      <option value="Savings/Investment">Savings/Investment</option>
+      <option value="13th month - Family/Gifts">13th month - Family/Gifts</option>
+      <option value="13th month - Savings">13th month - Savings</option>
+    </select>
+
+    <input type="text" id="filterSearch" placeholder="Search category or desc..." />
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Date</th>
+        <th>Type</th>
+        <th>Budget</th>
+        <th>Category</th>
+        <th>Desc</th>
+        <th>Amount</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody id="txList"></tbody>
+  </table>
+
+  <script>
+    const API_URL = 'https://script.google.com/macros/s/AKfycbzyQNI7vZskw8F5fHP1WipSVLB87ZKuYloldLRMIIDZUzWt7XGqJuoqXVbqCvGwKP7j/exec';
+    const DEFAULT_BUDGETS = [
+      'House Utility bills',
+      'Grocery',
+      'Cats',
+      'Allowance',
+      'Loan repayment',
+      'Savings/Investment',
+      '13th month - Family/Gifts',
+      '13th month - Savings'
+    ];
+
+    const dateInput = document.getElementById('date');
+    const typeSelect = document.getElementById('type');
+    const budgetSelect = document.getElementById('budgetType');
+    const categoryInput = document.getElementById('category');
+    const descriptionInput = document.getElementById('description');
+    const amountInput = document.getElementById('amount');
+    const splitBox = document.getElementById('splitBox');
+    const splitInputs = Array.from(document.querySelectorAll('.split-input'));
+    const splitStatus = document.getElementById('splitStatus');
+const PRESET_STORAGE_KEY = 'budgetTrackerSplitPresets_v1';
+const presetSelect = document.getElementById('presetSelect');
+const presetNameInput = document.getElementById('presetNameInput');
+const applyPresetBtn = document.getElementById('applyPresetBtn');
+const deletePresetBtn = document.getElementById('deletePresetBtn');
+const savePresetBtn = document.getElementById('savePresetBtn');
+
+function getSavedPresets() {
+  try {
+    return JSON.parse(localStorage.getItem(PRESET_STORAGE_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function setSavedPresets(presets) {
+  localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(presets));
+}
+
+function renderPresetDropdown(selectedName = '') {
+  const presets = getSavedPresets();
+  const names = Object.keys(presets).sort((a, b) => a.localeCompare(b));
+  presetSelect.innerHTML = '<option value="">Load Saved Split Preset...</option>';
+
+  names.forEach((name) => {
+    const opt = document.createElement('option');
+    opt.value = name;
+    opt.textContent = name;
+    if (name === selectedName) opt.selected = true;
+    presetSelect.appendChild(opt);
+  });
+}
+
+savePresetBtn?.addEventListener('click', () => {
+  const name = (presetNameInput.value || '').trim();
+  if (!name) {
+    alert('Enter a name for this split preset first (e.g., 15th Payday).');
+    presetNameInput.focus();
+    return;
+  }
+
+  const values = {};
+  let hasAnyValue = false;
+  splitInputs.forEach((input) => {
+    const val = parseFloat(input.value) || 0;
+    values[input.dataset.budget] = val;
+    if (val > 0) hasAnyValue = true;
+  });
+
+  if (!hasAnyValue) {
+    alert('Enter at least one split amount before saving a preset.');
+    return;
+  }
+
+  const presets = getSavedPresets();
+  if (presets[name] && !confirm(`Overwrite existing preset "${name}"?`)) {
+    return;
+  }
+
+  presets[name] = values;
+  setSavedPresets(presets);
+  presetNameInput.value = '';
+  renderPresetDropdown(name);
+});
+
+applyPresetBtn?.addEventListener('click', () => {
+  const name = presetSelect.value;
+  if (!name) {
+    alert('Select a preset from the dropdown first.');
+    return;
+  }
+
+  const presets = getSavedPresets();
+  const values = presets[name];
+  if (!values) return;
+
+  let sum = 0;
+  splitInputs.forEach((input) => {
+    const val = Number(values[input.dataset.budget]) || 0;
+    input.value = val > 0 ? val.toFixed(2) : '';
+    sum += val;
+  });
+
+  if (!(parseFloat(amountInput.value) > 0) && sum > 0) {
+    amountInput.value = sum.toFixed(2);
+  }
+
+  updateSplitStatus();
+});
+
+deletePresetBtn?.addEventListener('click', () => {
+  const name = presetSelect.value;
+  if (!name) {
+    alert('Select a preset to delete.');
+    return;
+  }
+
+  if (!confirm(`Delete preset "${name}"?`)) return;
+
+  const presets = getSavedPresets();
+  delete presets[name];
+  setSavedPresets(presets);
+  renderPresetDropdown();
+});
+
+renderPresetDropdown();
+    const realignBox = document.getElementById('realignBox');
+    const fromBudgetSelect = document.getElementById('fromBudget');
+    const toBudgetSelect = document.getElementById('toBudget');
+    const realignAvailable = document.getElementById('realignAvailable');
+    const submitBtn = document.getElementById('submitBtn');
+    const loadingOverlay = document.getElementById('loadingOverlay');
+    const loadingText = document.getElementById('loadingText');
+    const filterType = document.getElementById('filterType');
+    const filterBudget = document.getElementById('filterBudget');
+    const filterSearch = document.getElementById('filterSearch');
+
+    let allTransactions = [];
+    let currentByBudget = {};
+
+    function setLoading(isLoading, message = 'Loading...') {
+      if (!loadingOverlay) return;
+      if (loadingText && message) loadingText.textContent = message;
+      loadingOverlay.classList.toggle('active', isLoading);
+    }
+
+    function setDefaultDate() {
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const day = String(now.getDate()).padStart(2, '0');
+      if (dateInput) dateInput.value = `${year}-${month}-${day}`;
+    }
+
+    function formatMoney(num) {
+      return Number(num || 0).toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+    }
+
+    function getSplitTotal() {
+      return splitInputs.reduce((sum, input) => sum + (parseFloat(input.value) || 0), 0);
+    }
+
+    function updateSplitStatus() {
+      const totalAmount = parseFloat(amountInput.value) || 0;
+      const allocated = getSplitTotal();
+      const diff = Number((totalAmount - allocated).toFixed(2));
+
+      splitStatus.textContent = `Allocated: ${allocated.toFixed(2)} / ${totalAmount.toFixed(2)}` +
+        (diff !== 0 ? ` (Remaining to split: ${diff.toFixed(2)})` : ' (Balanced)');
+      splitStatus.classList.toggle('error', diff !== 0);
+    }
+
+    function updateRealignHint() {
+      const src = fromBudgetSelect.value;
+      if (!src) {
+        realignAvailable.textContent = 'Select source budget to see available balance.';
+        return;
+      }
+      const remaining = currentByBudget[src]?.remaining ?? 0;
+      realignAvailable.textContent = `Available in ${src}: ${formatMoney(remaining)}`;
+    }
+
+    function toggleModeUI() {
+      const mode = typeSelect.value;
+      const isIncome = mode === 'Income';
+      const isRealign = mode === 'Realign';
+      const isExpense = mode === 'Expense';
+
+      splitBox.classList.toggle('active', isIncome);
+      realignBox.classList.toggle('active', isRealign);
+
+      budgetSelect.style.display = isExpense ? '' : 'none';
+      budgetSelect.required = isExpense;
+
+      fromBudgetSelect.required = isRealign;
+      toBudgetSelect.required = isRealign;
+
+      categoryInput.style.display = isRealign ? 'none' : '';
+      categoryInput.required = !isRealign;
+
+      descriptionInput.placeholder = isRealign
+        ? 'Reason for realignment (e.g., Extra grocery run)'
+        : 'Description';
+      amountInput.placeholder = isRealign ? 'Amount to Transfer' : 'Total Amount';
+      submitBtn.textContent = isRealign ? 'Realign Budget' : 'Add Transaction';
+
+      updateSplitStatus();
+      updateRealignHint();
+    }
+
+    typeSelect.addEventListener('change', toggleModeUI);
+    amountInput.addEventListener('input', updateSplitStatus);
+    splitInputs.forEach((input) => input.addEventListener('input', updateSplitStatus));
+    fromBudgetSelect.addEventListener('change', updateRealignHint);
+    toggleModeUI();
+
+    function renderBudgetBreakdown(byBudget = {}) {
+      const container = document.getElementById('budgetBreakdown');
+      container.innerHTML = '';
+
+      const keys = Array.from(new Set([...DEFAULT_BUDGETS, ...Object.keys(byBudget)]));
+      keys.forEach((name) => {
+        const stats = byBudget[name] || { income: 0, expense: 0, remaining: 0 };
+        const income = Number(stats.income) || 0;
+        const expense = Number(stats.expense) || 0;
+        const remaining = Number(stats.remaining ?? (income - expense));
+
+        let remainingPct = 0;
+        if (income > 0) {
+          remainingPct = (remaining / income) * 100;
+        } else if (expense === 0 && remaining > 0) {
+          remainingPct = 100;
+        }
+
+        const clampedWidth = Math.max(0, Math.min(remainingPct, 100));
+        const displayPct = Math.max(0, Math.round(remainingPct));
+
+        let stateClass = '';
+        if (remaining < 0 || (income > 0 && remainingPct <= 10)) {
+          stateClass = 'over';
+        } else if (income > 0 && remainingPct <= 25) {
+          stateClass = 'warn';
+        }
+
+        const card = document.createElement('div');
+        card.className = 'budget-card';
+        card.innerHTML = `
+          <div class="label">${name}</div>
+          <div class="value">${formatMoney(remaining)}</div>
+          <div class="progress-track" aria-hidden="true">
+            <div class="progress-fill ${stateClass}" style="width: ${clampedWidth.toFixed(1)}%;"></div>
+          </div>
+          <div class="subtext">Left: ${formatMoney(remaining)} / ${formatMoney(income)} (${displayPct}%)</div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    function renderTransactions() {
+      const tbody = document.getElementById('txList');
+      if (!tbody) return;
+
+      const selectedType = filterType?.value || 'ALL';
+      const selectedBudget = filterBudget?.value || 'ALL';
+      const query = (filterSearch?.value || '').trim().toLowerCase();
+
+      const filtered = allTransactions
+        .filter((tx) => {
+          const matchesType = selectedType === 'ALL' || tx.type === selectedType;
+          const matchesBudget = selectedBudget === 'ALL' || tx.budgetType === selectedBudget;
+          const matchesQuery =
+            !query ||
+            String(tx.category || '').toLowerCase().includes(query) ||
+            String(tx.description || '').toLowerCase().includes(query);
+
+          return matchesType && matchesBudget && matchesQuery;
+        })
+        .sort((a, b) => (b.rowNumber || 0) - (a.rowNumber || 0));
+
+      tbody.innerHTML = '';
+      filtered.forEach((tx) => {
+        const tr = document.createElement('tr');
+        tr.className = 'tx-row';
+        tr.innerHTML = `
+          <td>${tx.date}</td>
+          <td>${tx.type}</td>
+          <td>${tx.budgetType || '-'}</td>
+          <td>${tx.category}</td>
+          <td>${tx.description}</td>
+          <td>${Number(tx.amount).toFixed(2)}</td>
+          <td><button type="button" class="delete-btn" data-row="${tx.rowNumber}">Delete</button></td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    filterType?.addEventListener('change', renderTransactions);
+    filterBudget?.addEventListener('change', renderTransactions);
+    filterSearch?.addEventListener('input', renderTransactions);
+
+    async function loadBudgetData({ showOverlay = false, message = 'Loading budget data...' } = {}) {
+      const amountEl = document.getElementById('amount-left');
+      const incomeEl = document.getElementById('total-income');
+      const expenseEl = document.getElementById('total-expense');
+      const savingsEl = document.getElementById('total-savings');
+      const updatedEl = document.getElementById('updated-at');
+
+      if (showOverlay) {
+        setLoading(true, message);
+      }
+
+      try {
+        const res = await fetch(API_URL);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+
+        currentByBudget = data.byBudget || {};
+        amountEl.textContent = formatMoney(data.amountLeft);
+        if (incomeEl) incomeEl.textContent = formatMoney(data.totalIncome);
+        if (expenseEl) expenseEl.textContent = formatMoney(data.totalExpense);
+        if (savingsEl) savingsEl.textContent = formatMoney(data.totalSavings);
+        updatedEl.textContent = new Date(data.updatedAt).toLocaleString();
+        renderBudgetBreakdown(currentByBudget);
+        updateRealignHint();
+
+        allTransactions = Array.isArray(data.transactions) ? data.transactions : [];
+        renderTransactions();
+      } catch (err) {
+        amountEl.textContent = 'Unavailable';
+        console.error('Budget load error:', err);
+      } finally {
+        if (showOverlay) {
+          setLoading(false);
+        }
+      }
+    }
+
+    async function handleAddTransaction(event) {
+      event.preventDefault();
+      const mode = typeSelect.value;
+      const totalAmount = parseFloat(amountInput.value);
+
+      if (!totalAmount || isNaN(totalAmount) || totalAmount <= 0) return;
+
+      let payload;
+      if (mode === 'Income') {
+        const splits = splitInputs
+          .map((input) => ({
+            budgetType: input.dataset.budget,
+            amount: parseFloat(input.value) || 0
+          }))
+          .filter((s) => s.amount > 0);
+
+        const allocated = splits.reduce((sum, s) => sum + s.amount, 0);
+        if (Number(allocated.toFixed(2)) !== Number(totalAmount.toFixed(2))) {
+          alert('Please make sure the split amounts add up to the exact Total Amount.');
+          return;
+        }
+
+        payload = {
+          date: dateInput.value,
+          type: 'Income',
+          category: categoryInput.value.trim(),
+          description: descriptionInput.value.trim(),
+          amount: totalAmount,
+          splits
+        };
+      } else if (mode === 'Realign') {
+        const fromBudget = fromBudgetSelect.value;
+        const toBudget = toBudgetSelect.value;
+        if (!fromBudget || !toBudget) {
+          alert('Please select both source and destination budgets.');
+          return;
+        }
+        if (fromBudget === toBudget) {
+          alert('Source and destination budgets must be different.');
+          return;
+        }
+
+        payload = {
+          date: dateInput.value,
+          type: 'Realign',
+          fromBudget,
+          toBudget,
+          description: descriptionInput.value.trim(),
+          amount: totalAmount
+        };
+      } else {
+        payload = {
+          date: dateInput.value,
+          type: 'Expense',
+          budgetType: budgetSelect.value,
+          category: categoryInput.value.trim(),
+          description: descriptionInput.value.trim(),
+          amount: totalAmount
+        };
+      }
+
+      submitBtn.disabled = true;
+      setLoading(true, mode === 'Realign' ? 'Realigning budget...' : 'Saving transaction...');
+
+      try {
+        await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+
+        categoryInput.value = '';
+        descriptionInput.value = '';
+        amountInput.value = '';
+        fromBudgetSelect.value = '';
+        toBudgetSelect.value = '';
+        splitInputs.forEach((input) => { input.value = ''; });
+        setDefaultDate();
+        updateSplitStatus();
+        updateRealignHint();
+
+        setLoading(true, 'Updating balances...');
+        await loadBudgetData({ showOverlay: false });
+      } catch (err) {
+        console.error('Save error:', err);
+        alert('Failed to save transaction. Please try again.');
+      } finally {
+        setLoading(false);
+        submitBtn.disabled = false;
+      }
+    }
+
+    document.getElementById('txList')?.addEventListener('click', async (event) => {
+      const btn = event.target.closest('.delete-btn');
+      if (!btn) return;
+
+      const rowNumber = Number(btn.dataset.row);
+      if (!rowNumber) return;
+
+      if (!confirm('Delete this transaction from the sheet?')) return;
+
+      setLoading(true, 'Deleting transaction...');
+      try {
+        await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: 'delete', rowNumber })
+        });
+
+        setLoading(true, 'Updating balances...');
+        await loadBudgetData({ showOverlay: false });
+      } catch (err) {
+        console.error('Delete error:', err);
+        alert('Failed to delete transaction.');
+      } finally {
+        setLoading(false);
+      }
+    });
+
+    document.getElementById('txForm').addEventListener('submit', handleAddTransaction);
+    setDefaultDate();
+    loadBudgetData({ showOverlay: true, message: 'Loading budget data...' });
+  </script>
+</body>
+</html>
