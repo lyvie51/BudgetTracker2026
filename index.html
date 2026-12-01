@@ -113,11 +113,48 @@
       background: #c62828;
     }
 
-    .filter-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
+    .filter-bar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; align-items: center; }
     .filter-bar input { flex: 1; min-width: 180px; }
     table { width: 100%; border-collapse: collapse; }
     th, td { border-bottom: 1px solid #ddd; padding: 0.5rem; text-align: left; }
     .delete-btn { padding: 0.3rem 0.6rem; font-size: 0.85rem; cursor: pointer; }
+
+    .tx-row.realign-row {
+      background: #f8f9fb;
+    }
+
+    .tx-row.pair-highlight {
+      background: #eef4ff;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.45rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      margin-left: 0.35rem;
+      vertical-align: middle;
+    }
+
+    .badge-out {
+      background: #fdecec;
+      color: #8a1c1c;
+    }
+
+    .badge-in {
+      background: #eaf7ee;
+      color: #165b2c;
+    }
+
+    .group-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.9rem;
+      padding: 0 0.25rem;
+      cursor: pointer;
+    }
 
     .loading-overlay {
       position: fixed;
@@ -308,6 +345,11 @@
     </select>
 
     <input type="text" id="filterSearch" placeholder="Search category or desc..." />
+
+    <label class="group-toggle">
+      <input type="checkbox" id="groupRealignPairs" checked />
+      Group Realign Pairs
+    </label>
   </div>
 
   <table>
@@ -365,6 +407,7 @@
     const filterType = document.getElementById('filterType');
     const filterBudget = document.getElementById('filterBudget');
     const filterSearch = document.getElementById('filterSearch');
+    const groupRealignPairs = document.getElementById('groupRealignPairs');
 
     let allTransactions = [];
     let currentByBudget = {};
@@ -590,6 +633,14 @@
       });
     }
 
+    function formatTxAmount(tx) {
+      const amt = Number(tx.amount) || 0;
+      if (tx.type === 'Realign' && amt > 0) {
+        return `+${amt.toFixed(2)}`;
+      }
+      return amt.toFixed(2);
+    }
+
     function renderTransactions() {
       const tbody = document.getElementById('txList');
       if (!tbody) return;
@@ -597,8 +648,9 @@
       const selectedType = filterType?.value || 'ALL';
       const selectedBudget = filterBudget?.value || 'ALL';
       const query = (filterSearch?.value || '').trim().toLowerCase();
+      const shouldGroup = Boolean(groupRealignPairs?.checked);
 
-      const filtered = allTransactions
+      let ordered = allTransactions
         .filter((tx) => {
           const matchesType = selectedType === 'ALL' || tx.type === selectedType;
           const matchesBudget = selectedBudget === 'ALL' || tx.budgetType === selectedBudget;
@@ -611,17 +663,66 @@
         })
         .sort((a, b) => (b.rowNumber || 0) - (a.rowNumber || 0));
 
+      const pairedRowNumbers = new Set();
+
+      if (shouldGroup) {
+        const used = new Set();
+        const grouped = [];
+
+        for (let i = 0; i < ordered.length; i++) {
+          if (used.has(i)) continue;
+          const current = ordered[i];
+
+          if (current.type === 'Realign') {
+            const targetAmount = -Number(current.amount || 0);
+            const matchIdx = ordered.findIndex((cand, j) => {
+              if (j <= i || used.has(j) || cand.type !== 'Realign') return false;
+              return (
+                cand.date === current.date &&
+                cand.description === current.description &&
+                Number(cand.amount || 0) === targetAmount
+              );
+            });
+
+            if (matchIdx !== -1) {
+              used.add(i);
+              used.add(matchIdx);
+              pairedRowNumbers.add(current.rowNumber);
+              pairedRowNumbers.add(ordered[matchIdx].rowNumber);
+              grouped.push(current, ordered[matchIdx]);
+              continue;
+            }
+          }
+
+          used.add(i);
+          grouped.push(current);
+        }
+
+        ordered = grouped;
+      }
+
       tbody.innerHTML = '';
-      filtered.forEach((tx) => {
+      ordered.forEach((tx) => {
+        const isRealign = tx.type === 'Realign';
+        const amt = Number(tx.amount) || 0;
+        const badgeHtml = isRealign
+          ? amt < 0
+            ? '<span class="badge badge-out">OUT</span>'
+            : '<span class="badge badge-in">IN</span>'
+          : '';
+
         const tr = document.createElement('tr');
-        tr.className = 'tx-row';
+        tr.className = 'tx-row' +
+          (isRealign ? ' realign-row' : '') +
+          (shouldGroup && pairedRowNumbers.has(tx.rowNumber) ? ' pair-highlight' : '');
+
         tr.innerHTML = `
           <td>${tx.date}</td>
-          <td>${tx.type}</td>
+          <td>${tx.type}${badgeHtml}</td>
           <td>${tx.budgetType || '-'}</td>
           <td>${tx.category}</td>
           <td>${tx.description}</td>
-          <td>${Number(tx.amount).toFixed(2)}</td>
+          <td>${formatTxAmount(tx)}</td>
           <td><button type="button" class="delete-btn" data-row="${tx.rowNumber}">Delete</button></td>
         `;
         tbody.appendChild(tr);
@@ -631,6 +732,7 @@
     filterType?.addEventListener('change', renderTransactions);
     filterBudget?.addEventListener('change', renderTransactions);
     filterSearch?.addEventListener('input', renderTransactions);
+    groupRealignPairs?.addEventListener('change', renderTransactions);
 
     async function loadBudgetData({ showOverlay = false, message = 'Loading budget data...' } = {}) {
       const amountEl = document.getElementById('amount-left');
