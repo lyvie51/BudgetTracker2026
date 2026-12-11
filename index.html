@@ -587,7 +587,7 @@
     }
 
   </style>
-</head>
+<style>.expense-pie-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);align-items:center;gap:24px;margin:18px 0 26px}.expense-pie{width:min(100%,290px);aspect-ratio:1;border-radius:50%;justify-self:center}.expense-pie-legend{display:grid;gap:10px}.expense-pie-row{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:9px;align-items:start;font-size:.88rem}.expense-swatch{width:12px;height:12px;border-radius:3px;margin-top:5px}.expense-pie-row small{display:block;color:var(--muted)}.expense-pie-row b{font-variant-numeric:tabular-nums}@media(max-width:680px){.expense-pie-layout{grid-template-columns:1fr}.expense-pie{width:min(100%,240px)}}</style><style>.trend-legend{display:flex;justify-content:center;gap:20px;font-size:.85rem;margin:12px 0}.trend-legend span{display:flex;align-items:center;gap:6px}.trend-legend i{width:12px;height:12px;border-radius:3px}.trend-scroll{overflow-x:auto;max-width:100%}.trend-values{font-size:.85rem;margin-bottom:16px}</style></head>
 <body>
   <header class="app-header">
     <div class="brand-mark" aria-hidden="true">₱</div>
@@ -1658,12 +1658,46 @@
       splitInputs=[...splitBox.querySelectorAll('.split-input')];lastFocusedSplitInput=splitInputs[0];splitInputs.forEach(i=>{i.addEventListener('input',updateSplitStatus);i.addEventListener('focus',()=>{lastFocusedSplitInput=i;});});updateSplitStatus();
     }
     const planning=document.getElementById('planning');let calendarMonth=new Date().toISOString().slice(0,7);
+    function expensePie(totals){
+      const entries=Object.entries(totals).map(([k,v])=>[k,Number(v)]).filter(([k,v])=>Number.isFinite(v)&&v>0).sort((a,b)=>b[1]-a[1]);
+      const total=entries.reduce((sum,[k,v])=>sum+v,0);
+      if(!total)return '<p>No expenses</p>';
+      const palette=['#167a55','#e9a23b','#477fc1','#a66ac2','#d66b65','#42a9a4','#8b9b45','#68758a'];
+      let start=0;
+      const slices=entries.map(([k,v],i)=>{const end=start+v/total*100;const color=palette[i]||`hsl(${(i*137.508)%360},55%,48%)`;const slice={k,v,color,start,end};start=end;return slice;});
+      const gradient=slices.map(x=>`${x.color} ${x.start}% ${x.end}%`).join(',');
+      return `<div class="expense-pie-layout"><div class="expense-pie" role="img" aria-label="Expense distribution by budget; values listed alongside" style="background:conic-gradient(${gradient})"></div><div class="expense-pie-legend"><strong>Total expenses: ₱${formatMoney(total)}</strong>${slices.map(x=>`<div class="expense-pie-row"><span class="expense-swatch" style="background:${x.color}"></span><span>${esc(x.k)}<small>₱${formatMoney(x.v)}</small></span><b>${(x.v/total*100).toFixed(1)}%</b></div>`).join('')}</div></div>`;
+    }
+    function monthlyBars(months){
+      const keys=Object.keys(months).sort().slice(-12);
+      if(!keys.length)return '<p>No recorded months.</p>';
+      const peak=Math.max(1,...keys.flatMap(k=>[months[k].Income,months[k].Expense]));
+      const step=Math.pow(10,Math.floor(Math.log10(peak/4)));
+      const tick=Math.ceil(peak/4/step)*step, max=tick*4;
+      const w=Math.max(320,keys.length*84+84), h=280, left=76, top=16, bottom=224, plot=bottom-top, slot=(w-left-12)/keys.length;
+      const grid=Array.from({length:5},(_,i)=>{const y=bottom-i*plot/4;return `<line x1="${left}" x2="${w-8}" y1="${y}" y2="${y}" stroke="#dce5df"/><text x="${left-7}" y="${y+4}" text-anchor="end" font-size="10" fill="currentColor">₱${(i*tick).toLocaleString('en-US')}</text>`;}).join('');
+      const bars=keys.map((k,i)=>{const x=left+slot*(i+.5), bw=Math.min(24,slot*.32);const label=new Date(k+'-01T00:00:00').toLocaleDateString('en-US',{month:'short',year:'2-digit'});return ['Income','Expense'].map((type,j)=>{const v=Number(months[k][type])||0, bh=Math.max(0,v/max*plot);return `<rect x="${x+(j?2:-bw-2)}" y="${bottom-bh}" width="${bw}" height="${bh}" rx="2" fill="${j?'#d66b65':'#167a55'}"><title>${esc(k)} · ${type}: ₱${formatMoney(v)}</title></rect>`;}).join('')+`<text x="${x}" y="${bottom+20}" text-anchor="middle" font-size="11" fill="currentColor">${esc(label)}</text>`;}).join('');
+      return `<div class="trend-legend"><span><i style="background:#167a55"></i>Income</span><span><i style="background:#d66b65"></i>Expenses</span></div><div class="trend-scroll"><svg role="img" aria-label="Monthly income and expenses grouped bar chart" viewBox="0 0 ${w} ${h}" style="width:100%;min-width:${w}px;display:block">${grid}${bars}</svg></div><details class="trend-values"><summary>View exact monthly amounts</summary>${keys.map(k=>`<div class="extra-row"><span>${esc(k)}</span><span>Income ₱${formatMoney(months[k].Income)}</span><span>Expenses ₱${formatMoney(months[k].Expense)}</span></div>`).join('')}</details>`;
+    }
+    function spendingLines(tx, month){
+      const periods=Object.create(null), daily=month!=='ALL';
+      if(daily){const [y,m]=month.split('-').map(Number);for(let d=1;d<=new Date(y,m,0).getDate();d++)periods[month+'-'+String(d).padStart(2,'0')]={Income:0,Expense:0};}
+      tx.forEach(t=>{const k=String(t.date||'').slice(0,daily?10:7);if(!/^\d{4}-\d{2}(-\d{2})?$/.test(k))return;const b=periods[k]||(periods[k]={Income:0,Expense:0});if(t.type==='Income'||t.type==='Expense')b[t.type]+=Number(t.amount)||0;});
+      const keys=Object.keys(periods).sort();if(!keys.length)return '<p>No recorded transactions.</p>';
+      const peak=Math.max(1,...keys.flatMap(k=>[periods[k].Income,periods[k].Expense])), step=10**Math.floor(Math.log10(peak/4)), tick=Math.ceil(peak/4/step)*step;
+      const w=Math.max(340,keys.length*(daily?25:65)+100), left=80,right=w-24,top=18,bottom=220,h=265;
+      const x=i=>keys.length===1?(left+right)/2:left+i*(right-left)/(keys.length-1), y=v=>bottom-v/(tick*4)*(bottom-top);
+      const grid=Array.from({length:5},(_,i)=>`<line x1="${left}" x2="${right}" y1="${y(i*tick)}" y2="${y(i*tick)}" stroke="#dce5df"/><text x="${left-7}" y="${y(i*tick)+4}" text-anchor="end" font-size="10" fill="currentColor">₱${(i*tick).toLocaleString('en-US')}</text>`).join('');
+      const labels=keys.map((k,i)=>daily&&i%5!==0&&i!==keys.length-1?'':`<text x="${x(i)}" y="${bottom+20}" text-anchor="middle" font-size="10" fill="currentColor">${esc(daily?k.slice(-2):new Date(k+'-01T00:00:00').toLocaleDateString('en-US',{month:'short',year:'2-digit'}))}</text>`).join('');
+      const lines=['Income','Expense'].map((type,j)=>{const color=j?'#d66b65':'#167a55';return `<polyline fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" points="${keys.map((k,i)=>`${x(i)},${y(periods[k][type])}`).join(' ')}"/>`+keys.map((k,i)=>`<circle cx="${x(i)}" cy="${y(periods[k][type])}" r="3.5" fill="${color}"><title>${esc(k)} · ${type}: ₱${formatMoney(periods[k][type])}</title></circle>`).join('');}).join('');
+      return `<div class="trend-legend"><span><i style="background:#167a55"></i>Income</span><span><i style="background:#d66b65"></i>Expenses</span></div><div class="trend-scroll"><svg role="img" aria-label="${daily?'Daily':'Monthly'} income and expenses line chart" viewBox="0 0 ${w} ${h}" style="width:100%;min-width:${w}px;display:block">${grid}${labels}${lines}</svg></div><details class="trend-values"><summary>View exact amounts</summary>${keys.map(k=>`<div class="extra-row"><span>${esc(k)}</span><span>Income ₱${formatMoney(periods[k].Income)}</span><span>Expenses ₱${formatMoney(periods[k].Expense)}</span></div>`).join('')}</details>`;
+    }
     function renderExtras(){
       document.getElementById('carryToggle').checked=settings.carry;
       const m=filterMonth.value, tx=allTransactions.filter(t=>m==='ALL'||t.date.slice(0,7)===m), stats=computeStatsForTransactions(tx), totals=Object.create(null), months=Object.create(null);
       tx.forEach(t=>{if(t.type==='Expense')totals[t.budgetType]=(totals[t.budgetType]||0)+t.amount;});allTransactions.forEach(t=>{const k=t.date.slice(0,7);const b=months[k]||(months[k]={Income:0,Expense:0});if(t.type in b)b[t.type]+=t.amount;});
       const bar=(n,max)=>`<div class="bar" style="width:${Math.max(0,Math.min(100,n/(max||1)*100))}%"></div>`;
-      document.getElementById('analytics').innerHTML=`<h3>Spending analytics · ${esc(m)}</h3><p>Income ₱${formatMoney(stats.totalIncome)} · Expenses ₱${formatMoney(stats.totalExpense)}</p><h4>Expenses by budget</h4>${Object.entries(totals).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<p>${esc(k)} · ₱${formatMoney(v)}${bar(v,stats.totalExpense)}</p>`).join('')||'No expenses'}<h4>Monthly trends (last 12 recorded months)</h4>${Object.keys(months).sort().slice(-12).map(k=>`<div class="extra-row"><span>${esc(k)}</span><span>Income ₱${formatMoney(months[k].Income)}</span><span>Expenses ₱${formatMoney(months[k].Expense)}</span></div>`).join('')}`;
+      document.getElementById('analytics').innerHTML=`<h3>Spending analytics · ${esc(m)}</h3><p>Income ₱${formatMoney(stats.totalIncome)} · Expenses ₱${formatMoney(stats.totalExpense)}</p>${spendingLines(tx,m)}<h4>Expenses by budget</h4>${expensePie(totals)}<h4>Monthly trends (last 12 recorded months)</h4>${monthlyBars(months)}`;
       const open=[...planning.querySelectorAll('details')].filter(x=>x.open).map(x=>x.id);const full=computeStatsForTransactions(allTransactions);
       const remove=(kind,id)=>`<button type="button" data-op="remove" data-kind="${kind}" data-id="${esc(id)}">Remove</button>`;
       const form=(kind,fields)=>`<form data-kind="${kind}"><input name="name" placeholder="Name" required maxlength="120">${fields}<button>Add</button></form>`;
