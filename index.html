@@ -777,14 +777,9 @@
   <div id="budgetBreakdown" class="budget-grid"></div>
   </section>
 
-  <section class="activity-section" aria-label="Transaction activity">
-  <div class="section-heading activity-heading">
-    <div>
-      <p class="eyebrow">ACTIVITY</p>
-      <h2>Transaction history</h2>
-    </div>
-  </div>
-  <div class="filter-bar">
+
+
+  <section class="overview-section"><h2>Planning & analytics</h2><label><input type="checkbox" id="carryToggle"> Carry prior balances forward</label><div class="collapsible-tools"><details id="historySection"><summary>Transaction history</summary><div class="details-content">  <div class="filter-bar">
     <select id="filterMonth" aria-label="Filter by month">
       <option value="ALL">All Months</option>
     </select>
@@ -824,11 +819,9 @@
   </div>
 
   <div id="txList" class="tx-feed" aria-live="polite"></div>
-  </section>
-
-  <section class="overview-section"><h2>Planning & analytics</h2><label><input type="checkbox" id="carryToggle"> Carry prior balances forward</label><div id="analytics"></div><div id="planning"></div></section>
+</div></details><details id="analyticsSection"><summary>Spending analytics</summary><div id="analytics"></div></details></div><div id="planning"></div></section>
   <dialog id="editDialog"><form id="editForm"><h2>Edit transaction</h2><div id="editFields"></div><button type="submit">Save changes</button><button type="button" onclick="document.getElementById('editDialog').close()">Cancel</button></form></dialog>
-  <style>#planning details{border-top:1px solid var(--line);padding:14px 0}#planning summary{cursor:pointer;font-weight:700}#planning form{margin:12px 0;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}#planning input,#planning select{min-width:0;width:100%}.extra-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line)}.extra-row span{flex:1}#analytics{margin:18px 0}.bar{height:9px;background:var(--green);border-radius:8px}dialog{border:1px solid var(--line);border-radius:16px;width:min(440px,90vw)}#editFields{display:grid;gap:8px}#carryToggle{min-height:auto}.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}.calendar-grid div{min-height:54px;padding:4px;border:1px solid var(--line);font-size:.72rem;overflow-wrap:anywhere}</style>
+  <style>#planning details,.collapsible-tools details{border-top:1px solid var(--line);padding:14px 0}#planning summary,.collapsible-tools summary{cursor:pointer;font-weight:700}#planning form{margin:12px 0;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}#planning input,#planning select{min-width:0;width:100%}.extra-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line)}.extra-row span{flex:1}.collapsible-tools .details-content{margin-top:14px}#analytics{margin:14px 0 0}.bar{height:9px;background:var(--green);border-radius:8px}dialog{border:1px solid var(--line);border-radius:16px;width:min(440px,90vw)}#editFields{display:grid;gap:8px}#carryToggle{min-height:auto}.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}.calendar-grid div{min-height:54px;padding:4px;border:1px solid var(--line);font-size:.72rem;overflow-wrap:anywhere}</style>
   <script>
     const API_URL = 'https://script.google.com/macros/s/AKfycbzyQNI7vZskw8F5fHP1WipSVLB87ZKuYloldLRMIIDZUzWt7XGqJuoqXVbqCvGwKP7j/exec';
     let DEFAULT_BUDGETS = [
