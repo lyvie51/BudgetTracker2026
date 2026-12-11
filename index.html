@@ -826,9 +826,12 @@
   <div id="txList" class="tx-feed" aria-live="polite"></div>
   </section>
 
+  <section class="overview-section"><h2>Planning & analytics</h2><label><input type="checkbox" id="carryToggle"> Carry prior balances forward</label><div id="analytics"></div><div id="planning"></div></section>
+  <dialog id="editDialog"><form id="editForm"><h2>Edit transaction</h2><div id="editFields"></div><button type="submit">Save changes</button><button type="button" onclick="document.getElementById('editDialog').close()">Cancel</button></form></dialog>
+  <style>#planning details{border-top:1px solid var(--line);padding:14px 0}#planning summary{cursor:pointer;font-weight:700}#planning form{margin:12px 0;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}#planning input,#planning select{min-width:0;width:100%}.extra-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line)}.extra-row span{flex:1}#analytics{margin:18px 0}.bar{height:9px;background:var(--green);border-radius:8px}dialog{border:1px solid var(--line);border-radius:16px;width:min(440px,90vw)}#editFields{display:grid;gap:8px}#carryToggle{min-height:auto}.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}.calendar-grid div{min-height:54px;padding:4px;border:1px solid var(--line);font-size:.72rem;overflow-wrap:anywhere}</style>
   <script>
     const API_URL = 'https://script.google.com/macros/s/AKfycbzyQNI7vZskw8F5fHP1WipSVLB87ZKuYloldLRMIIDZUzWt7XGqJuoqXVbqCvGwKP7j/exec';
-    const DEFAULT_BUDGETS = [
+    let DEFAULT_BUDGETS = [
       'House Utility bills',
       'Grocery',
       'Cats',
@@ -847,7 +850,7 @@
     const descriptionInput = document.getElementById('description');
     const amountInput = document.getElementById('amount');
     const splitBox = document.getElementById('splitBox');
-    const splitInputs = Array.from(document.querySelectorAll('.split-input'));
+    let splitInputs = Array.from(document.querySelectorAll('.split-input'));
     const splitStatus = document.getElementById('splitStatus');
 
     const PRESET_STORAGE_KEY = 'budgetTrackerSplitPresets_v1';
@@ -1204,6 +1207,12 @@
         : allTransactions.filter((tx) => String(tx.date || '').slice(0, 7) === selectedMonth);
 
       const stats = computeStatsForTransactions(scopedTx);
+      if(selectedMonth !== 'ALL' && settings.carry){
+        const prior=computeStatsForTransactions(allTransactions.filter(t=>t.date.slice(0,7)<selectedMonth));
+        stats.amountLeft+=prior.amountLeft;stats.totalSavings+=prior.totalSavings;
+        Object.entries(prior.byBudget).forEach(([k,v])=>{const b=stats.byBudget[k]||(stats.byBudget[k]={income:0,expense:0,remaining:0});b.income+=v.remaining;b.remaining+=v.remaining;});
+      }
+      document.querySelector('.balance-caption').textContent=selectedMonth!=='ALL'&&settings.carry?'Includes prior-month balances':'Income minus expenses';
 
       const amountEl = document.getElementById('amount-left');
       const incomeEl = document.getElementById('total-income');
@@ -1212,9 +1221,8 @@
       const headingEl = amountEl?.parentElement;
 
       if (headingEl && headingEl.firstChild && headingEl.firstChild.nodeType === Node.TEXT_NODE) {
-        headingEl.firstChild.textContent = selectedMonth === 'ALL'
-          ? 'Current Amount Left: '
-          : `Amount Left (${selectedMonth}): `;
+        headingEl.firstChild.textContent = '₱';
+        document.querySelector('.balance-label').textContent = selectedMonth === 'ALL' ? 'Current amount left' : 'Amount left ('+selectedMonth+')';
       }
 
       if (amountEl) amountEl.textContent = formatMoney(stats.amountLeft);
@@ -1285,7 +1293,7 @@
         const card = document.createElement('div');
         card.className = 'budget-card';
         card.innerHTML = `
-          <div class="label">${name}</div>
+          <div class="label">${esc(name)}</div>
           <div class="value">${formatMoney(remaining)}</div>
           <div class="progress-track" aria-hidden="true">
             <div class="progress-fill ${stateClass}" style="width: ${clampedWidth.toFixed(1)}%;"></div>
@@ -1420,7 +1428,7 @@
           lastDateKey = dateKey;
           const pillWrap = document.createElement('div');
           pillWrap.className = 'date-pill-wrap';
-          pillWrap.innerHTML = `<span class="date-pill">${formatPillDate(dateKey)}</span>`;
+          pillWrap.innerHTML = `<span class="date-pill">${esc(formatPillDate(dateKey))}</span>`;
           feed.appendChild(pillWrap);
         }
 
@@ -1446,15 +1454,15 @@
         item.innerHTML = `
           <div class="tx-main">
             <div class="tx-meta">
-              <span>${getFeedMetaLabel(tx)}</span>
+              <span>${esc(getFeedMetaLabel(tx))}</span>
               ${badgeHtml}
             </div>
-            <div class="tx-title">${primaryTitle}</div>
-            ${details ? `<div class="tx-sub">${details}</div>` : ''}
+            <div class="tx-title">${esc(primaryTitle)}</div>
+            ${details ? `<div class="tx-sub">${esc(details)}</div>` : ''}
           </div>
           <div class="tx-right">
             <div class="tx-amount ${isPositive ? 'positive' : 'negative'}">${formattedAmt}</div>
-            <button type="button" class="delete-btn" data-row="${tx.rowNumber}">Delete</button>
+            <button type="button" class="edit-btn" data-row="${tx.rowNumber}">Edit</button><button type="button" class="delete-btn" data-row="${tx.rowNumber}">Delete</button>
           </div>
         `;
         feed.appendChild(item);
@@ -1464,6 +1472,7 @@
     filterMonth?.addEventListener('change', () => {
       updateDashboardCardsForMonth();
       renderTransactions();
+      renderExtras();
     });
     filterType?.addEventListener('change', renderTransactions);
     filterBudget?.addEventListener('change', renderTransactions);
@@ -1486,6 +1495,8 @@
         if (data.error) throw new Error(data.error);
 
         currentByBudget = data.byBudget || {};
+        settings = data.settings || settings;
+        syncBudgets(data.budgetTypes || DEFAULT_BUDGETS);
         allTransactions = Array.isArray(data.transactions) ? data.transactions : [];
 
         if (updatedEl && data.updatedAt) {
@@ -1496,6 +1507,7 @@
         updateDashboardCardsForMonth();
         updateRealignHint();
         renderTransactions();
+        renderExtras();
       } catch (err) {
         if (amountEl) amountEl.textContent = 'Unavailable';
         console.error('Budget load error:', err);
@@ -1571,10 +1583,8 @@
       setLoading(true, mode === 'Realign' ? 'Realigning budget...' : 'Saving transaction...');
 
       try {
-        await fetch(API_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(payload)
+        await post({
+          ...payload
         });
 
         categoryInput.value = '';
@@ -1628,11 +1638,7 @@
 
       setLoading(true, 'Deleting transaction...');
       try {
-        await fetch(API_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'delete', rowNumbers: rowNumbersToDelete })
-        });
+        await post({action:'delete',rowNumbers:rowNumbersToDelete,expected:rowNumbersToDelete.map(n=>snapshot(allTransactions.find(t=>t.rowNumber===n)))});
 
         setLoading(true, 'Updating balances...');
         await loadBudgetData({ showOverlay: false });
@@ -1643,6 +1649,46 @@
         setLoading(false);
       }
     });
+
+    let settings={budgets:DEFAULT_BUDGETS,archived:[],goals:[],loans:[],events:[],carry:true};
+    const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const snapshot=t=>[t.date,t.type,t.category,t.description,t.amount,t.budgetType];
+    async function post(d){const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(d)});if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();if(j.error)throw Error(j.error);return j;}
+    async function change(d){setLoading(true,'Saving changes...');try{await post(d);await loadBudgetData();return true;}catch(e){alert(e.message);return false;}finally{setLoading(false);}}
+    function opts(names){return names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');}
+    function active(){return DEFAULT_BUDGETS.filter(n=>!settings.archived.includes(n));}
+    function syncBudgets(names){
+      DEFAULT_BUDGETS=[...new Set(names)];const available=active();
+      [budgetSelect,fromBudgetSelect,toBudgetSelect,remTargetSelect,filterBudget].forEach(el=>{const old=el.value,first=el.options[0].outerHTML;el.innerHTML=first+opts(el===filterBudget?DEFAULT_BUDGETS:available);if([...el.options].some(o=>o.value===old))el.value=old;});
+      const old=Object.fromEntries(splitInputs.map(i=>[i.dataset.budget,i.value]));splitBox.querySelectorAll('.split-row').forEach(e=>e.remove());
+      available.forEach(n=>{const row=document.createElement('div');row.className='split-row';row.innerHTML=`<label>${esc(n)}</label><input aria-label="${esc(n)}" type="number" min="0" step="0.01" class="split-input" data-budget="${esc(n)}" value="${esc(old[n]||'')}">`;splitBox.insertBefore(row,splitBox.querySelector('.rem-helper-bar'));});
+      splitInputs=[...splitBox.querySelectorAll('.split-input')];lastFocusedSplitInput=splitInputs[0];splitInputs.forEach(i=>{i.addEventListener('input',updateSplitStatus);i.addEventListener('focus',()=>{lastFocusedSplitInput=i;});});updateSplitStatus();
+    }
+    const planning=document.getElementById('planning');let calendarMonth=new Date().toISOString().slice(0,7);
+    function renderExtras(){
+      document.getElementById('carryToggle').checked=settings.carry;
+      const m=filterMonth.value, tx=allTransactions.filter(t=>m==='ALL'||t.date.slice(0,7)===m), stats=computeStatsForTransactions(tx), totals=Object.create(null), months=Object.create(null);
+      tx.forEach(t=>{if(t.type==='Expense')totals[t.budgetType]=(totals[t.budgetType]||0)+t.amount;});allTransactions.forEach(t=>{const k=t.date.slice(0,7);const b=months[k]||(months[k]={Income:0,Expense:0});if(t.type in b)b[t.type]+=t.amount;});
+      const bar=(n,max)=>`<div class="bar" style="width:${Math.max(0,Math.min(100,n/(max||1)*100))}%"></div>`;
+      document.getElementById('analytics').innerHTML=`<h3>Spending analytics · ${esc(m)}</h3><p>Income ₱${formatMoney(stats.totalIncome)} · Expenses ₱${formatMoney(stats.totalExpense)}</p><h4>Expenses by budget</h4>${Object.entries(totals).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<p>${esc(k)} · ₱${formatMoney(v)}${bar(v,stats.totalExpense)}</p>`).join('')||'No expenses'}<h4>Monthly trends (last 12 recorded months)</h4>${Object.keys(months).sort().slice(-12).map(k=>`<div class="extra-row"><span>${esc(k)}</span><span>Income ₱${formatMoney(months[k].Income)}</span><span>Expenses ₱${formatMoney(months[k].Expense)}</span></div>`).join('')}`;
+      const open=[...planning.querySelectorAll('details')].filter(x=>x.open).map(x=>x.id);const full=computeStatsForTransactions(allTransactions);
+      const remove=(kind,id)=>`<button type="button" data-op="remove" data-kind="${kind}" data-id="${esc(id)}">Remove</button>`;
+      const form=(kind,fields)=>`<form data-kind="${kind}"><input name="name" placeholder="Name" required maxlength="120">${fields}<button>Add</button></form>`;
+      const date='<input name="date" type="date" required aria-label="Due date">', amount='<input name="amount" type="number" min="0.01" step="0.01" required placeholder="Amount">';
+      planning.innerHTML=`<details id="goals"><summary>Savings goals</summary><p>Progress uses the current linked budget balance; goals sharing a budget share the same funds.</p>${form('goals',amount+date+`<select name="budget" required>${opts(active())}</select>`)}${settings.goals.map(g=>{const v=Math.max(0,full.byBudget[g.budget]?.remaining||0);return `<div class="extra-row"><span>${esc(g.name)} · ${esc(g.budget)}<br>₱${formatMoney(v)} / ₱${formatMoney(g.amount)} · ${esc(g.date)}${bar(v,g.amount)}</span>${remove('goals',g.id)}</div>`;}).join('')}</details>
+      <details id="loans"><summary>Loan tracker</summary><p>Repayments here update loan balances only. Record the cash expense separately in Transactions.</p>${form('loans',amount+date)}${settings.loans.map(l=>`<div class="extra-row"><span>${esc(l.name)}<br>Outstanding ₱${formatMoney(l.amount-l.paid)} · Due ${esc(l.date)}${bar(l.paid,l.amount)}</span><button type="button" data-op="pay" data-kind="loans" data-id="${esc(l.id)}">Repay</button>${remove('loans',l.id)}</div>`).join('')}</details>
+      <details id="budgets"><summary>Manage budget categories</summary>${form('budget','')}${DEFAULT_BUDGETS.map(n=>`<div class="extra-row"><span>${esc(n)}${settings.archived.includes(n)?' (archived)':''}</span><button type="button" data-kind="budget" data-op="${settings.archived.includes(n)?'restore':'archive'}" data-id="${esc(n)}">${settings.archived.includes(n)?'Restore':'Archive'}</button><button type="button" data-kind="budget" data-op="rename" data-id="${esc(n)}">Rename</button></div>`).join('')}</details>
+      <details id="calendar"><summary>Financial calendar</summary>${form('events',date+'<input name="amount" type="number" min="0" step="0.01" placeholder="Optional amount">')}<input id="calendarMonth" type="month" value="${esc(calendarMonth)}"><div id="calendarDays"></div>${settings.events.map(e=>`<div class="extra-row"><span>${esc(e.date)} · ${esc(e.name)} · ₱${formatMoney(e.amount)}</span>${remove('events',e.id)}</div>`).join('')}</details>`;
+      open.forEach(id=>{document.getElementById(id).open=true;});renderCalendar();
+    }
+    function renderCalendar(){const [y,m]=calendarMonth.split('-').map(Number);if(!y||!m)return;const items=[...settings.events,...settings.goals.map(x=>({...x,name:'Goal: '+x.name})),...settings.loans.filter(x=>x.paid<x.amount).map(x=>({...x,name:'Loan: '+x.name})),...allTransactions.map(x=>({...x,name:x.type+': '+x.description}))];let html=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>`<div>${x}</div>`).join('');html+='<div></div>'.repeat(new Date(y,m-1,1).getDay());for(let d=1;d<=new Date(y,m,0).getDate();d++){const key=calendarMonth+'-'+String(d).padStart(2,'0');html+=`<div><strong>${d}</strong>${items.filter(x=>x.date===key).map(x=>`<p>${esc(x.name)}</p>`).join('')}</div>`;}document.getElementById('calendarDays').innerHTML=`<div class="calendar-grid">${html}</div>`;}
+    planning.addEventListener('change',e=>{if(e.target.id==='calendarMonth'){calendarMonth=e.target.value;renderCalendar();}});
+    planning.addEventListener('submit',async e=>{e.preventDefault();const kind=e.target.dataset.kind,v=Object.fromEntries(new FormData(e.target));await change({action:'settings',kind,op:'add',name:v.name,value:v});});
+    planning.addEventListener('click',async e=>{const b=e.target.closest('[data-op]');if(!b)return;const {kind,op,id}=b.dataset;const d={action:'settings',kind,op,id,name:id};if(op==='remove'&&!confirm('Remove this record?'))return;if(op==='rename'){d.old=id;d.name=prompt('New budget name',id);if(!d.name)return;}if(op==='pay'){d.amount=prompt('Repayment amount');if(!d.amount)return;}await change(d);});
+    document.getElementById('carryToggle').addEventListener('change',async e=>{if(!await change({action:'settings',kind:'carry',value:e.target.checked}))e.target.checked=settings.carry;});
+    let editing=[];const dialog=document.getElementById('editDialog');
+    document.getElementById('txList').addEventListener('click',e=>{const b=e.target.closest('.edit-btn');if(!b)return;const t=allTransactions.find(x=>x.rowNumber===Number(b.dataset.row));if(!t)return;editing=[t];if(t.type==='Realign'){const pair=findPairedRealignTx(t);if(!pair){alert('Matching transfer not found');return;}editing=[t,pair].sort((a,b)=>a.amount-b.amount);}const a=editing[0];const select=(name,value)=>`<label>${name}<select name="${name}" required>${opts([...new Set([...active(),value])])}</select></label>`;document.getElementById('editFields').innerHTML=`<label>Date<input name="date" type="date" required value="${esc(a.date)}"></label><label>Description<input name="description" required value="${esc(a.description)}"></label><label>Amount<input name="amount" type="number" step="0.01" min="0.01" required value="${Math.abs(a.amount)}"></label>${editing.length===2?select('fromBudget',a.budgetType)+select('toBudget',editing[1].budgetType):`<label>Category<input name="category" required value="${esc(a.category)}"></label>`+select('budgetType',a.budgetType)}`;const f=document.getElementById('editForm');if(editing.length===2){f.elements.fromBudget.value=a.budgetType;f.elements.toBudget.value=editing[1].budgetType;}else f.elements.budgetType.value=a.budgetType;dialog.showModal();});
+    document.getElementById('editForm').addEventListener('submit',async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));dialog.close();const ok=await change({...v,action:editing.length===2?'editPair':'edit',rowNumber:editing[0].rowNumber,rowNumbers:editing.map(t=>t.rowNumber),expected:editing.length===2?editing.map(snapshot):snapshot(editing[0])});if(!ok)dialog.showModal();});
 
     document.getElementById('txForm').addEventListener('submit', handleAddTransaction);
     setDefaultDate();
