@@ -593,6 +593,47 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <meta name="theme-color" content="#167a55">
   <link rel="apple-touch-icon" href="./icon-192.png">
+<style>
+/* Loan tracker: summary, repayment cards and responsive entry form. */
+#loans .loan-overview{display:grid;grid-template-columns:1.35fr 1fr 0.7fr;gap:1px;overflow:hidden;background:#dce8e0;border:1px solid #dce8e0;border-radius:16px;margin:16px 0}
+#loans .loan-metric{min-width:0;padding:15px;background:#f6faf7}
+#loans .loan-metric:first-child{background:#e7f3ec}
+#loans .loan-metric span{display:block;color:#4d6659;font-size:.75rem;font-weight:600;margin-bottom:5px}
+#loans .loan-metric strong{display:block;color:#164b36;font-size:clamp(1rem,2.5vw,1.45rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;line-height:1.3}
+#loans .loan-entry{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:10px;align-items:end;margin:16px 0 20px;padding:14px;border:1px solid #e0e8e2;border-radius:14px;background:#f9fbfa}
+#loans .loan-entry label{display:grid;gap:6px;min-width:0;color:#41584c;font-size:.76rem;font-weight:600}
+#loans .loan-entry input{box-sizing:border-box;width:100%;min-width:0}
+#loans .loan-primary{background:#167a55;color:white;border:1px solid #167a55;font-weight:650;white-space:nowrap}
+#loans .loan-primary:hover:not(:disabled){background:#116443}
+#loans .loan-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px}
+#loans .loan-card{min-width:0;background:#fff;border:1px solid #dce6df;border-radius:16px;padding:16px;display:grid;gap:14px;box-shadow:0 2px 6px #183b2510;overflow:hidden}
+#loans .loan-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+#loans .loan-name{font-size:1.06rem;line-height:1.3;font-weight:750;color:#213d30;overflow-wrap:anywhere;min-width:0;margin:0}
+#loans .loan-status{font-size:.7rem;font-weight:650;padding:4px 8px;border-radius:20px;white-space:nowrap;background:#e7f2ea;color:#286044}
+#loans .loan-status.overdue{background:#fce8e6;color:#9c302d}
+#loans .loan-status.soon{background:#fff1d8;color:#855718}
+#loans .loan-status.complete{background:#dff3e6;color:#14643d}
+#loans .loan-status.unknown{background:#eef1ef;color:#516058}
+#loans .loan-due{font-size:.78rem;color:#607268;margin-top:5px}
+#loans .loan-balance-label{font-size:.76rem;color:#52665a;margin:0 0 2px}
+#loans .loan-balance{font-size:1.65rem;font-weight:750;color:#183f2d;font-variant-numeric:tabular-nums;line-height:1.2;overflow-wrap:anywhere}
+#loans .loan-progress-label{display:flex;justify-content:space-between;gap:10px;font-size:.79rem;color:#51665a;align-items:center;margin-bottom:8px}
+#loans .loan-progress-label strong{color:#167a55;font-weight:750;font-size:.92rem}
+#loans .loan-track{height:10px;background:#e7ede9;border-radius:20px;overflow:hidden}
+#loans .loan-fill{height:100%;background:#26976b;border-radius:20px;transition:width .25s ease}
+#loans .loan-amounts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+#loans .loan-amounts div:last-child{text-align:right}
+#loans .loan-amounts span{display:block;color:#607268;font-size:.73rem}
+#loans .loan-amounts strong{display:block;color:#284735;font-size:.88rem;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;margin-top:2px}
+#loans .loan-actions{display:flex;gap:8px;align-items:center;padding-top:12px;border-top:1px solid #e7ede9;margin-top:auto}
+#loans .loan-actions .loan-primary{flex:1}
+#loans .loan-remove{background:white;color:#69776e;border:1px solid #dce5de;font-weight:600}
+#loans .loan-remove:hover{color:#9c302d;border-color:#e7b8b4;background:#fff8f7}
+#loans .loan-note{font-size:.78rem;color:#65746a;line-height:1.5;margin:12px 0 0}
+#loans .loan-empty{color:#607268;font-size:.88rem;padding:12px 0}
+@media(max-width:540px){#loans .loan-overview{grid-template-columns:1fr 1fr}#loans .loan-metric:first-child{grid-column:1/-1}#loans .loan-metric{padding:12px}#loans .loan-entry{grid-template-columns:1fr 1fr}#loans .loan-entry label:first-child,#loans .loan-entry button{grid-column:1/-1}#loans .loan-cards{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){#loans .loan-fill{transition:none}}
+</style>
 </head>
 <body>
   <header class="app-header">
@@ -1698,6 +1739,32 @@
       const lines=['Income','Expense'].map((type,j)=>{const color=j?'#d66b65':'#167a55';return `<polyline fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" points="${keys.map((k,i)=>`${x(i)},${y(periods[k][type])}`).join(' ')}"/>`+keys.map((k,i)=>`<circle cx="${x(i)}" cy="${y(periods[k][type])}" r="3.5" fill="${color}"><title>${esc(k)} · ${type}: ₱${formatMoney(periods[k][type])}</title></circle>`).join('');}).join('');
       return `<div class="trend-legend"><span><i style="background:#167a55"></i>Income</span><span><i style="background:#d66b65"></i>Expenses</span></div><div class="trend-scroll"><svg role="img" aria-label="${daily?'Daily':'Monthly'} income and expenses line chart" viewBox="0 0 ${w} ${h}" style="width:100%;min-width:${w}px;display:block">${grid}${labels}${lines}</svg></div><details class="trend-values"><summary>View exact amounts</summary>${keys.map(k=>`<div class="extra-row"><span>${esc(k)}</span><span>Income ₱${formatMoney(periods[k].Income)}</span><span>Expenses ₱${formatMoney(periods[k].Expense)}</span></div>`).join('')}</details>`;
     }
+    function loanTracker(loans){
+      const money=n=>Math.max(0,Number(n)||0);
+      const items=loans.map(l=>({...l,total:money(l.amount),paid:money(l.paid)}));
+      const outstanding=l=>Math.max(0,l.total-l.paid);
+      const sum=items.reduce((a,l)=>a+outstanding(l),0);
+      const repaid=items.reduce((a,l)=>a+l.paid,0);
+      const activeCount=items.filter(l=>outstanding(l)>0).length;
+      const today=new Date(), todayUTC=Date.UTC(today.getFullYear(),today.getMonth(),today.getDate());
+      const card=l=>{
+        const left=outstanding(l), pct=l.total>0?Math.min(100,l.paid/l.total*100):0;
+        const complete=left===0&&l.total>0;
+        const dueIso=String(l.date||'').slice(0,10);
+        const due=new Date(dueIso+'T00:00:00Z');
+        const valid=/^\d{4}-\d{2}-\d{2}$/.test(dueIso)&&!isNaN(due.getTime());
+        const days=valid?Math.round((due.getTime()-todayUTC)/86400000):null;
+        const status=complete?['complete','Fully paid']:!valid?['unknown','No due date']:days<0?['overdue','Overdue']:days===0?['soon','Due today']:days<=7?['soon','Due soon']:['','Upcoming'];
+        const date=valid?due.toLocaleDateString('en-PH',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):'Not set';
+        return `<article class="loan-card"><div class="loan-card-head"><div><h3 class="loan-name">${esc(l.name)}</h3><div class="loan-due">Due ${esc(date)}</div></div><span class="loan-status ${status[0]}">${status[1]}</span></div>
+          <div><p class="loan-balance-label">Outstanding balance</p><div class="loan-balance">₱${formatMoney(left)}</div></div>
+          <div><div class="loan-progress-label"><span>Repayment progress</span><strong>${complete?'100':Math.floor(pct*10)/10}%</strong></div><div class="loan-track" role="progressbar" aria-label="Repayment progress for ${esc(l.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct.toFixed(2)}"><div class="loan-fill" style="width:${pct}%"></div></div><div class="loan-amounts"><div><span>Amount paid</span><strong>₱${formatMoney(l.paid)}</strong></div><div><span>Original loan</span><strong>₱${formatMoney(l.total)}</strong></div></div></div>
+          <div class="loan-actions">${complete?'':`<button type="button" class="loan-primary" data-op="pay" data-kind="loans" data-id="${esc(l.id)}">Repay</button>`}<button type="button" class="loan-remove" data-op="remove" data-kind="loans" data-id="${esc(l.id)}">Remove</button></div></article>`;
+      };
+      return `<div class="loan-overview"><div class="loan-metric"><span>Total outstanding</span><strong>₱${formatMoney(sum)}</strong></div><div class="loan-metric"><span>Total repaid</span><strong>₱${formatMoney(repaid)}</strong></div><div class="loan-metric"><span>Active loans</span><strong>${activeCount}</strong></div></div>
+        <form data-kind="loans" class="loan-entry"><label>Loan name<input name="name" placeholder="e.g. Personal loan" required maxlength="120"></label><label>Loan amount (₱)<input name="amount" type="number" min="0.01" step="0.01" required placeholder="0.00"></label><label>Due date<input name="date" type="date" required></label><button class="loan-primary" type="submit">Add loan</button></form>
+        <div class="loan-cards">${items.length?items.map(card).join(''):'<p class="loan-empty">No loans yet. Add a loan to track its repayments.</p>'}</div><p class="loan-note">Repayments update loan balances only. Record the cash expense separately in Transactions.</p>`;
+    }
     function renderExtras(){
       document.getElementById('carryToggle').checked=settings.carry;
       const m=filterMonth.value, tx=allTransactions.filter(t=>m==='ALL'||t.date.slice(0,7)===m), stats=computeStatsForTransactions(tx), totals=Object.create(null), months=Object.create(null);
@@ -1714,7 +1781,7 @@
       const form=(kind,fields)=>`<form data-kind="${kind}"><input name="name" placeholder="Name" required maxlength="120">${fields}<button>Add</button></form>`;
       const date='<input name="date" type="date" required aria-label="Due date">', amount='<input name="amount" type="number" min="0.01" step="0.01" required placeholder="Amount">';
       planning.innerHTML=`<details id="goals"><summary>Savings goals</summary><p>Progress uses the current linked budget balance; goals sharing a budget share the same funds.</p>${form('goals',amount+date+`<select name="budget" required>${opts(active())}</select>`)}${settings.goals.map(g=>{const v=Math.max(0,full.byBudget[g.budget]?.remaining||0);return `<div class="extra-row plan-row"><div class="plan-info">${esc(g.name)} · ${esc(g.budget)}<br>₱${formatMoney(v)} / ₱${formatMoney(g.amount)} · ${esc(g.date)}${bar(v,g.amount,'goal')}</div>${remove('goals',g.id)}</div>`;}).join('')}</details>
-      <details id="loans"><summary>Loan tracker</summary><p>Repayments here update loan balances only. Record the cash expense separately in Transactions.</p>${form('loans',amount+date)}${settings.loans.map(l=>`<div class="extra-row plan-row"><div class="plan-info">${esc(l.name)}<br>Outstanding ₱${formatMoney(l.amount-l.paid)} · Due ${esc(l.date)}${bar(l.paid,l.amount,'loan')}</div><button type="button" data-op="pay" data-kind="loans" data-id="${esc(l.id)}">Repay</button>${remove('loans',l.id)}</div>`).join('')}</details>
+      <details id="loans"><summary>Loan tracker</summary>${loanTracker(settings.loans)}</details>
       <details id="budgets"><summary>Manage budget categories</summary>${form('budget','')}${DEFAULT_BUDGETS.map(n=>`<div class="extra-row"><span>${esc(n)}${settings.archived.includes(n)?' (archived)':''}</span><button type="button" data-kind="budget" data-op="${settings.archived.includes(n)?'restore':'archive'}" data-id="${esc(n)}">${settings.archived.includes(n)?'Restore':'Archive'}</button><button type="button" data-kind="budget" data-op="rename" data-id="${esc(n)}">Rename</button></div>`).join('')}</details>
       <details id="calendar"><summary>Financial calendar</summary>${form('events',date+'<input name="amount" type="number" min="0" step="0.01" placeholder="Optional amount">')}<input id="calendarMonth" type="month" value="${esc(calendarMonth)}"><div id="calendarDays"></div>${settings.events.map(e=>`<div class="extra-row"><span>${esc(e.date)} · ${esc(e.name)} · ₱${formatMoney(e.amount)}</span>${remove('events',e.id)}</div>`).join('')}</details>`;
       open.forEach(id=>{document.getElementById(id).open=true;});renderCalendar();
